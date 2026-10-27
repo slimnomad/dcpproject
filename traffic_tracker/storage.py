@@ -20,3 +20,6 @@ COUNTS = ("cars", "bikes", "buses", "pedestrians")
 WEATHER = ("dry", "rain", "drizzle", "snow")
 
 
+def today() -> str:
+    """Use the collection location's calendar day, including daylight saving."""
+    return datetime.now(ZoneInfo("Europe/Dublin")).date().isoformat()
