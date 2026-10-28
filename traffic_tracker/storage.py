@@ -23,3 +23,39 @@ WEATHER = ("dry", "rain", "drizzle", "snow")
 def today() -> str:
     """Use the collection location's calendar day, including daylight saving."""
     return datetime.now(ZoneInfo("Europe/Dublin")).date().isoformat()
+
+
+def validate_observation(raw: dict) -> dict:
+    """Normalise a row; missing numeric values are errors, never assumed zero."""
+    row = {field: str(raw[field]).strip() if raw.get(field) is not None else "" for field in FIELDS}
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["date"]):
+        raise ValueError("date must use YYYY-MM-DD")
+    try:
+        observed_date = date.fromisoformat(row["date"])
+    except ValueError as exc:
+        raise ValueError("date must be a real calendar date") from exc
+    if observed_date > date.fromisoformat(today()):
+        raise ValueError("date cannot be in the future")
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", row["start_time"]):
+        raise ValueError("start_time must use 24-hour HH:MM")
+    if not row["location"] or len(row["location"]) > 100:
+        raise ValueError("location must contain 1–100 characters")
+    try:
+        duration = float(row["duration_minutes"])
+    except ValueError as exc:
+        raise ValueError("duration_minutes must be a number") from exc
+    if not math.isfinite(duration) or not 1 <= duration <= 60:
+        raise ValueError("duration_minutes must be between 1 and 60")
+    row["duration_minutes"] = duration
+    for column in COUNTS:
+        if not re.fullmatch(r"\d+", row[column]) or len(row[column]) > 5:
+            raise ValueError(f"{column} must be a whole number between 0 and 10000")
+        row[column] = int(row[column])
+        if row[column] > 10000:
+            raise ValueError(f"{column} exceeds the 10000-per-window limit; check the count")
+    row["weather"] = row["weather"].lower()
+    if row["weather"] not in WEATHER:
+        raise ValueError(f"weather must be one of: {', '.join(WEATHER)}")
+    if len(row["notes"]) > 500:
+        raise ValueError("notes must contain at most 500 characters")
+    return row
