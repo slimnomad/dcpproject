@@ -59,3 +59,8 @@ def validate_observation(raw: dict) -> dict:
     if len(row["notes"]) > 500:
         raise ValueError("notes must contain at most 500 characters")
     return row
+
+
+def observation_key(row: dict) -> tuple:
+    """One observation per start time and location; ignore location casing."""
+    return row["date"], row["start_time"], row["location"].casefold()
