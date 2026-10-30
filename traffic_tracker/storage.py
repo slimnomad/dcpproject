@@ -64,3 +64,28 @@ def validate_observation(raw: dict) -> dict:
 def observation_key(row: dict) -> tuple:
     """One observation per start time and location; ignore location casing."""
     return row["date"], row["start_time"], row["location"].casefold()
+
+
+def read_observations(path: Path) -> list[dict]:
+    """Validate the entire CSV, reporting line numbers before any DB mutation."""
+    rows, errors, seen = [], [], set()
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != list(FIELDS):
+            raise ValueError("CSV header must be exactly: " + ",".join(FIELDS))
+        for raw in reader:
+            line = reader.line_num
+            try:
+                if None in raw or any(value is None for value in raw.values()):
+                    raise ValueError("row has the wrong number of columns")
+                row = validate_observation(raw)
+                key = observation_key(row)
+                if key in seen:
+                    raise ValueError("duplicate date, start_time and location")
+                seen.add(key)
+                rows.append(row)
+            except ValueError as exc:
+                errors.append(f"CSV line {line}: {exc}")
+    if errors:
+        raise ValueError("CSV validation failed; database unchanged:\n" + "\n".join(errors))
+    return rows
