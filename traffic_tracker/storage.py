@@ -89,3 +89,13 @@ def read_observations(path: Path) -> list[dict]:
     if errors:
         raise ValueError("CSV validation failed; database unchanged:\n" + "\n".join(errors))
     return rows
+
+
+def initialise_csv(path: Path) -> None:
+    """Create a header-only CSV if absent, leaving existing observations intact."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x", newline="", encoding="utf-8") as handle:
+            csv.writer(handle).writerow(FIELDS)
+    except FileExistsError:
+        pass
