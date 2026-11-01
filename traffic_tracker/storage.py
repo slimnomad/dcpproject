@@ -99,3 +99,26 @@ def initialise_csv(path: Path) -> None:
             csv.writer(handle).writerow(FIELDS)
     except FileExistsError:
         pass
+
+
+def add_observation(path: Path, raw: dict) -> None:
+    """Validate and atomically replace CSV so an interrupted write cannot truncate it."""
+    row = validate_observation(raw)
+    existing = read_observations(path)
+    if observation_key(row) in {observation_key(item) for item in existing}:
+        raise ValueError("An observation already exists at that date, time and location")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", newline="", encoding="utf-8", dir=path.parent, delete=False
+        ) as handle:
+            temporary_path = Path(handle.name)
+            writer = csv.DictWriter(handle, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows([*existing, row])
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
