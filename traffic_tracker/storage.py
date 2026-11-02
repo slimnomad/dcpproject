@@ -122,3 +122,20 @@ def add_observation(path: Path, raw: dict) -> None:
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
+
+
+def sync_database(csv_path: Path, db_path: Path) -> int:
+    """Rebuild the observation snapshot atomically, reflecting CSV edits and deletions."""
+    rows = read_observations(csv_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.executescript((ROOT / "sql" / "schema.sql").read_text())
+        # A failed insert rolls back the deletion as part of the same transaction.
+        connection.execute("DELETE FROM observations")
+        columns = ",".join(FIELDS)
+        placeholders = ",".join("?" for _ in FIELDS)
+        connection.executemany(
+            f"INSERT INTO observations ({columns}) VALUES ({placeholders})",
+            [tuple(row[field] for field in FIELDS) for row in rows],
+        )
+    return len(rows)
