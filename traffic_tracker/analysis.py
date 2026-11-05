@@ -38,3 +38,23 @@ def load_frame(db_path: Path, filters: dict | None = None) -> pd.DataFrame:
     frame["road_users_per_minute"] = frame["road_users"] / frame["duration_minutes"]
     frame["pedestrians_per_minute"] = frame["pedestrians"] / frame["duration_minutes"]
     return frame
+
+
+def rates_by(frame: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Compute pooled rates (total count / total observed minutes), not raw totals."""
+    working = frame.copy()
+    if column == "location":
+        # Preserve the first spelling while combining location names case-insensitively.
+        names = working["location"].groupby(working["location"].str.casefold()).first()
+        working["location"] = working["location"].str.casefold().map(names)
+    grouped = working.groupby(column).agg(
+        windows=("id", "count"), minutes=("duration_minutes", "sum"),
+        road_users=("road_users", "sum"), pedestrians=("pedestrians", "sum"),
+        bikes=("bikes", "sum"),
+    )
+    grouped["road_users_per_minute"] = grouped["road_users"] / grouped["minutes"]
+    grouped["pedestrians_per_minute"] = grouped["pedestrians"] / grouped["minutes"]
+    grouped["bike_share_percent"] = (
+        100 * grouped["bikes"] / grouped["road_users"].where(grouped["road_users"] != 0)
+    )
+    return grouped
