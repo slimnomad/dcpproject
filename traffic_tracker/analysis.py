@@ -58,3 +58,38 @@ def rates_by(frame: pd.DataFrame, column: str) -> pd.DataFrame:
         100 * grouped["bikes"] / grouped["road_users"].where(grouped["road_users"] != 0)
     )
     return grouped
+
+
+def summary_text(frame: pd.DataFrame) -> str:
+    """Summarise the selected observations without inventing conclusions."""
+    if frame.empty:
+        return "No observations match. Add a count or change your filters."
+    minutes = frame["duration_minutes"].sum()
+    road_users = frame["road_users"].sum()
+    totals = frame[list(COUNTS)].sum()
+    bike_share = f"{100 * totals['bikes'] / road_users:.1f}%" if road_users else "N/A (no road users)"
+    lines = [
+        f"{len(frame)} observation windows across {frame['date'].nunique()} days",
+        f"Dates: {frame['date'].min()} to {frame['date'].max()}",
+        f"Minutes observed: {minutes:g}",
+        "Counts: " + ", ".join(f"{name}={int(totals[name])}" for name in COUNTS),
+        f"Road users per minute: {road_users / minutes:.2f} (cars + bikes + buses)",
+        f"Pedestrians per minute: {totals['pedestrians'] / minutes:.2f}",
+        f"Bikes as a share of counted road users: {bike_share}",
+    ]
+    for column in ("location", "weather"):
+        grouped = rates_by(frame, column)[
+            ["windows", "minutes", "road_users_per_minute", "pedestrians_per_minute", "bike_share_percent"]
+        ]
+        lines.extend([f"\nBy {column} (pooled rates; bicycle share is a percentage):",
+                      grouped.round(2).to_string(na_rep="N/A")])
+    working = frame.assign(hour=frame["timestamp"].dt.hour)
+    lines.extend(["\nBy start hour:", rates_by(working, "hour").round(2).to_string(na_rep="N/A")])
+    working = frame.assign(weekday=frame["timestamp"].dt.dayofweek)
+    weekdays = rates_by(working, "weekday")
+    weekdays.index = weekdays.index.map(
+        dict(enumerate(("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")))
+    )
+    lines.extend(["\nBy day of week:", weekdays.round(2).to_string(na_rep="N/A")])
+    lines.append("\nSmall samples and differences in location/time can explain apparent patterns.")
+    return "\n".join(lines)
