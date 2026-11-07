@@ -93,3 +93,61 @@ def summary_text(frame: pd.DataFrame) -> str:
     lines.extend(["\nBy day of week:", weekdays.round(2).to_string(na_rep="N/A")])
     lines.append("\nSmall samples and differences in location/time can explain apparent patterns.")
     return "\n".join(lines)
+
+
+def create_charts(frame: pd.DataFrame, output_dir: Path) -> list[Path]:
+    """Save four labelled PNGs without requiring a desktop display."""
+    if frame.empty:
+        return []
+    os.environ.setdefault("MPLCONFIGDIR", str(ROOT / ".mplconfig"))
+    os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / ".mplconfig"))
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+
+    def save(figure, name):
+        path = output_dir / name
+        figure.tight_layout()
+        figure.savefig(path, dpi=160)
+        plt.close(figure)
+        paths.append(path)
+
+    with plt.rc_context({"axes.spines.top": False, "axes.spines.right": False}):
+        figure, axis = plt.subplots(figsize=(10, 5))
+        for location, group in frame.groupby(frame["location"].str.casefold()):
+            axis.plot(group["timestamp"], group["road_users_per_minute"],
+                      marker="o", linestyle="none", label=group["location"].iloc[0])
+        axis.set(title="Traffic observation windows over time", xlabel="Local date and time",
+                 ylabel="Road users per minute (cars + bikes + buses)")
+        axis.legend(title="Location")
+        figure.autofmt_xdate()
+        save(figure, "traffic_over_time.png")
+
+        figure, axis = plt.subplots(figsize=(10, 5))
+        by_location = rates_by(frame, "location").sort_values("road_users_per_minute")
+        labels = [f"{name} (n={int(row['windows'])})" for name, row in by_location.iterrows()]
+        axis.barh(labels, by_location["road_users_per_minute"], color="#287a68")
+        axis.set(title="Traffic by location", xlabel="Road users / total observed minutes",
+                 ylabel="Location (n = observation windows)")
+        save(figure, "traffic_by_location.png")
+
+        figure, axis = plt.subplots(figsize=(8, 5))
+        by_weather = rates_by(frame, "weather")
+        labels = [f"{name}\n(n={int(row['windows'])})" for name, row in by_weather.iterrows()]
+        axis.bar(labels, by_weather["pedestrians_per_minute"], color="#456d9e")
+        axis.set(title="Pedestrian activity by observed weather",
+                 xlabel="Weather (n = observation windows)",
+                 ylabel="Pedestrians / total observed minutes")
+        save(figure, "pedestrians_by_weather.png")
+
+        figure, axis = plt.subplots(figsize=(8, 5))
+        axis.hist(frame["road_users_per_minute"], bins=min(10, len(frame)),
+                  color="#bb7a32", edgecolor="white")
+        axis.set(title="Distribution of traffic rates", xlabel="Road users per minute",
+                 ylabel="Number of observation windows")
+        save(figure, "traffic_distribution.png")
+    return paths
