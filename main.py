@@ -13,3 +13,11 @@ from traffic_tracker.storage import (
 )
 
 
+def iso_date(value: str) -> str:
+    """Validate command-line date filters before querying SQLite."""
+    try:
+        if date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Use a calendar date in YYYY-MM-DD format") from exc
+    return value
