@@ -21,3 +21,33 @@ def iso_date(value: str) -> str:
     except ValueError as exc:
         raise argparse.ArgumentTypeError("Use a calendar date in YYYY-MM-DD format") from exc
     return value
+
+
+def parser() -> argparse.ArgumentParser:
+    """Describe command-line operations and optional filtering."""
+    cli = argparse.ArgumentParser(description="Record and explore manually counted traffic.")
+    cli.add_argument("--csv", type=Path, default=ROOT / "data" / "observations.csv",
+                     help="Observation CSV (default: project data/observations.csv)")
+    cli.add_argument("--db", type=Path, default=ROOT / "data" / "traffic.sqlite3",
+                     help="Rebuildable SQLite database")
+    cli.add_argument("--output-dir", type=Path, default=ROOT / "reports",
+                     help="Directory for chart PNGs")
+    commands = cli.add_subparsers(dest="command")
+    for name, description in (
+        ("init", "Create CSV header and database, preserving existing observations"),
+        ("add", "Enter a manually collected observation"),
+        ("import", "Validate CSV and synchronise SQLite"),
+        ("menu", "Open the interactive menu (default)"),
+    ):
+        commands.add_parser(name, help=description)
+    for name, description in (
+        ("list", "List observation windows"),
+        ("summary", "Show totals, rates and grouped analysis"),
+        ("charts", "Save four PNG charts"),
+    ):
+        command = commands.add_parser(name, help=description)
+        command.add_argument("--location", help="Exact location name, ignoring case")
+        command.add_argument("--weather", choices=WEATHER)
+        command.add_argument("--from-date", type=iso_date)
+        command.add_argument("--to-date", type=iso_date)
+    return cli
