@@ -51,3 +51,8 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--from-date", type=iso_date)
         command.add_argument("--to-date", type=iso_date)
     return cli
+
+
+def ask(label: str, default: str = "") -> str:
+    suffix = f" [{default}]" if default else ""
+    return input(f"{label}{suffix}: ").strip() or default
