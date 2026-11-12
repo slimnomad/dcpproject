@@ -56,3 +56,35 @@ def parser() -> argparse.ArgumentParser:
 def ask(label: str, default: str = "") -> str:
     suffix = f" [{default}]" if default else ""
     return input(f"{label}{suffix}: ").strip() or default
+
+
+def enter_observation(csv_path: Path) -> None:
+    """Collect inputs, let the user repair invalid fields, then save one CSV row."""
+    print("\nEnter counts you actually recorded. Enter 0 for none; blank counts are not zero.")
+    labels = {
+        "date": "Date (YYYY-MM-DD)", "start_time": "Window START time (HH:MM)",
+        "location": "Location (use the same name each time)",
+        "duration_minutes": "Observed duration in minutes (1–60)",
+        "cars": "Cars counted", "bikes": "Bicycles counted", "buses": "Buses counted",
+        "pedestrians": "Pedestrians counted",
+        "weather": "Weather (dry / rain / drizzle / snow)",
+        "notes": "Notes (optional)",
+    }
+    defaults = {"date": today(), "duration_minutes": "5"}
+    raw = {field: ask(labels[field], defaults.get(field, "")) for field in FIELDS}
+    while True:
+        try:
+            validate_observation(raw)
+            break
+        except ValueError as exc:
+            print(f"\nCheck your entry: {exc}")
+            field = ask("Field to correct (e.g. cars), or 'cancel'")
+            if field == "cancel":
+                print("Entry cancelled. Nothing saved.")
+                return
+            if field in labels:
+                raw[field] = ask(labels[field])
+            else:
+                print("Fields: " + ", ".join(FIELDS))
+    add_observation(csv_path, raw)
+    print(f"Saved your observation to {csv_path}")
