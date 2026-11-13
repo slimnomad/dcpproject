@@ -88,3 +88,10 @@ def enter_observation(csv_path: Path) -> None:
                 print("Fields: " + ", ".join(FIELDS))
     add_observation(csv_path, raw)
     print(f"Saved your observation to {csv_path}")
+
+
+def check_filters(filters: dict) -> dict:
+    if filters.get("from_date") and filters.get("to_date"):
+        if filters["from_date"] > filters["to_date"]:
+            raise ValueError("from-date cannot be after to-date")
+    return filters
