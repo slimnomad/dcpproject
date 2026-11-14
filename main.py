@@ -95,3 +95,17 @@ def check_filters(filters: dict) -> dict:
         if filters["from_date"] > filters["to_date"]:
             raise ValueError("from-date cannot be after to-date")
     return filters
+
+
+def show_results(args, command: str, filters: dict) -> None:
+    frame = load_frame(args.db, check_filters(filters))
+    if frame.empty:
+        print("No observations match. Add an observation or change your filters.")
+        return
+    if command == "list":
+        print(frame[list(FIELDS)].to_string(index=False))
+    elif command == "summary":
+        print(summary_text(frame))
+    elif command == "charts":
+        for path in create_charts(frame, args.output_dir):
+            print(f"Chart saved: {path}")
