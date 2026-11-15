@@ -109,3 +109,48 @@ def show_results(args, command: str, filters: dict) -> None:
     elif command == "charts":
         for path in create_charts(frame, args.output_dir):
             print(f"Chart saved: {path}")
+
+
+def menu(args) -> None:
+    """Keep the menu running after input and file errors so entries can be corrected."""
+    while True:
+        print("\nTraffic Tracker\n"
+              "1. Add an observation\n2. List observations\n3. Summary and analysis\n"
+              "4. Generate charts\n5. Explore a filtered selection\n"
+              "6. Validate CSV and reload database\n0. Exit")
+        choice = input("Choose: ").strip()
+        if choice == "0":
+            return
+        if choice not in ("1", "2", "3", "4", "5", "6"):
+            print("Choose a number from 0 to 6.")
+            continue
+        try:
+            count = sync_database(args.csv, args.db)
+            if choice == "1":
+                enter_observation(args.csv)
+                sync_database(args.csv, args.db)
+            elif choice == "6":
+                print(f"Validated and loaded {count} observations. No duplicate imports.")
+            elif choice == "5":
+                filters = {
+                    "location": ask("Location (blank = all)"),
+                    "weather": ask("Weather: dry/rain/drizzle/snow (blank = all)").lower(),
+                    "from_date": ask("From date YYYY-MM-DD (blank = any)"),
+                    "to_date": ask("To date YYYY-MM-DD (blank = any)"),
+                }
+                for field in ("from_date", "to_date"):
+                    if filters[field]:
+                        iso_date(filters[field])
+                if filters["weather"] and filters["weather"] not in WEATHER:
+                    raise ValueError("Choose a listed weather category")
+                print("\nActive filters:", {k: v for k, v in filters.items() if v} or "all observations")
+                show_results(args, "list", filters)
+                show_results(args, "summary", filters)
+                if ask("Save charts for this selection? (y/N)").lower() == "y":
+                    print("These replace charts with the same names in the output directory.")
+                    show_results(args, "charts", filters)
+            else:
+                show_results(args, {"2": "list", "3": "summary", "4": "charts"}[choice], {})
+        except (ValueError, argparse.ArgumentTypeError, OSError, sqlite3.Error) as exc:
+            print(f"Error: {exc}")
+            print("Correct the entry or CSV and try again. CSV is the main record; reload repairs the database.")
