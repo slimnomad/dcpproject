@@ -154,3 +154,38 @@ def menu(args) -> None:
         except (ValueError, argparse.ArgumentTypeError, OSError, sqlite3.Error) as exc:
             print(f"Error: {exc}")
             print("Correct the entry or CSV and try again. CSV is the main record; reload repairs the database.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    args.csv, args.db = args.csv.resolve(), args.db.resolve()
+    if args.csv == args.db:
+        print("Error: CSV and database must use different files.", file=sys.stderr)
+        return 1
+    try:
+        filters = {name: getattr(args, name, None) for name in
+                   ("location", "weather", "from_date", "to_date")}
+        check_filters(filters)
+        initialise_csv(args.csv)
+        count = sync_database(args.csv, args.db)
+        command = args.command or "menu"
+        if command in ("init", "import"):
+            print(f"CSV: {args.csv}\nDatabase: {args.db}\nValidated and loaded {count} observations.")
+        elif command == "add":
+            enter_observation(args.csv)
+            sync_database(args.csv, args.db)
+        elif command == "menu":
+            menu(args)
+        else:
+            show_results(args, command, filters)
+        return 0
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped. Completed CSV saves are kept.")
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
