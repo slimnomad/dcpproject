@@ -48,3 +48,37 @@ class TrackerTests(unittest.TestCase):
                 result = main(["--csv", str(self.csv), "--db", str(self.db), *arguments])
         return result, output.getvalue()
 
+    def test_invalid_measurements_are_rejected(self):
+        cases = (
+            {"date": "2000-02-30"}, {"date": "2999-01-01"},
+            {"date": "20000101"}, {"start_time": "24:00"}, {"start_time": "8:00"},
+            {"cars": ""}, {"cars": "-1"}, {"cars": "1.5"}, {"cars": "10001"},
+            {"location": " "}, {"weather": "unknown"}, {"duration_minutes": "0"},
+            {"duration_minutes": "nan"}, {"duration_minutes": "inf"},
+            {"duration_minutes": "61"}, {"notes": "x" * 501},
+        )
+        for changes in cases:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_observation(fixture(**changes))
+
+    def test_cleaning_preserves_measured_zero_and_optional_notes(self):
+        row = validate_observation(fixture(cars=0, notes="", weather=" RAIN ", location=" Test place "))
+        self.assertEqual(row["cars"], 0)
+        self.assertEqual(row["weather"], "rain")
+        self.assertEqual(row["location"], "Test place")
+        self.assertEqual(row["notes"], "")
+
+    def test_csv_quotes_and_unicode_round_trip(self):
+        add_observation(self.csv, fixture(location="TEST, café", notes='TEST: "quoted", comma'))
+        row = read_observations(self.csv)[0]
+        self.assertEqual(row["location"], "TEST, café")
+        self.assertEqual(row["notes"], 'TEST: "quoted", comma')
+
+    def test_wrong_header_or_row_width_is_rejected(self):
+        self.csv.write_text("date,cars\n2000-01-01,3\n")
+        with self.assertRaisesRegex(ValueError, "header"):
+            read_observations(self.csv)
+        for row in ("2000-01-01,08:00\n", ",".join(str(i) for i in range(11)) + "\n"):
+            self.csv.write_text(",".join(FIELDS) + "\n" + row)
+            with self.assertRaisesRegex(ValueError, "wrong number"):
+                read_observations(self.csv)
