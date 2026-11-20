@@ -82,3 +82,15 @@ class TrackerTests(unittest.TestCase):
             self.csv.write_text(",".join(FIELDS) + "\n" + row)
             with self.assertRaisesRegex(ValueError, "wrong number"):
                 read_observations(self.csv)
+
+    def test_duplicate_entry_leaves_csv_unchanged(self):
+        add_observation(self.csv, fixture())
+        before = self.csv.read_bytes()
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            add_observation(self.csv, fixture(location="test LOCATION"))
+        self.assertEqual(self.csv.read_bytes(), before)
+
+    def test_duplicate_csv_rows_are_rejected(self):
+        self.write_rows([fixture(), fixture(location="test location")])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            sync_database(self.csv, self.db)
