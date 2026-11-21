@@ -94,3 +94,12 @@ class TrackerTests(unittest.TestCase):
         self.write_rows([fixture(), fixture(location="test location")])
         with self.assertRaisesRegex(ValueError, "duplicate"):
             sync_database(self.csv, self.db)
+
+    def test_empty_template_initialises_database_and_analysis(self):
+        self.assertEqual(sync_database(self.csv, self.db), 0)
+        frame = load_frame(self.db)
+        self.assertTrue(frame.empty)
+        self.assertIn("No observations", summary_text(frame))
+        self.assertEqual(create_charts(frame, self.root / "charts"), [])
+        initialise_csv(self.csv)
+        self.assertEqual(read_observations(self.csv), [])
