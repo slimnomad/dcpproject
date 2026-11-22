@@ -103,3 +103,24 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(create_charts(frame, self.root / "charts"), [])
         initialise_csv(self.csv)
         self.assertEqual(read_observations(self.csv), [])
+
+    def test_invalid_csv_reports_lines_and_preserves_database(self):
+        self.write_rows([fixture()])
+        sync_database(self.csv, self.db)
+        self.write_rows([fixture(cars=""), fixture(start_time="09:00", bikes="-1")])
+        with self.assertRaises(ValueError) as error:
+            sync_database(self.csv, self.db)
+        self.assertIn("line 2", str(error.exception))
+        self.assertIn("line 3", str(error.exception))
+        self.assertEqual(len(load_frame(self.db)), 1)
+        self.assertEqual(load_frame(self.db).iloc[0]["cars"], 10)
+
+    def test_reimports_are_idempotent_and_reflect_corrections_and_deletions(self):
+        self.write_rows([fixture(), fixture(start_time="09:00")])
+        self.assertEqual(sync_database(self.csv, self.db), 2)
+        self.assertEqual(sync_database(self.csv, self.db), 2)
+        self.assertEqual(len(load_frame(self.db)), 2)
+        self.write_rows([fixture(cars="25")])
+        sync_database(self.csv, self.db)
+        self.assertEqual(len(load_frame(self.db)), 1)
+        self.assertEqual(load_frame(self.db).iloc[0]["cars"], 25)
