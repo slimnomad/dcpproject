@@ -124,3 +124,16 @@ class TrackerTests(unittest.TestCase):
         sync_database(self.csv, self.db)
         self.assertEqual(len(load_frame(self.db)), 1)
         self.assertEqual(load_frame(self.db).iloc[0]["cars"], 25)
+
+    def test_sql_failure_rolls_back_snapshot_replacement(self):
+        self.write_rows([fixture()])
+        sync_database(self.csv, self.db)
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("""
+                CREATE TRIGGER reject_test_insert BEFORE INSERT ON observations
+                WHEN NEW.cars > 50 BEGIN SELECT RAISE(ABORT, 'TEST rejection'); END;
+            """)
+        self.write_rows([fixture(cars="99")])
+        with self.assertRaises(sqlite3.IntegrityError):
+            sync_database(self.csv, self.db)
+        self.assertEqual(load_frame(self.db).iloc[0]["cars"], 10)
