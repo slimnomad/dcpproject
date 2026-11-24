@@ -137,3 +137,11 @@ class TrackerTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             sync_database(self.csv, self.db)
         self.assertEqual(load_frame(self.db).iloc[0]["cars"], 10)
+
+    def test_parameterised_filters_and_inclusive_dates(self):
+        self.write_rows([fixture(), fixture(date="2000-01-02", weather="rain")])
+        sync_database(self.csv, self.db)
+        frame = load_frame(self.db, {"location": "TEST LOCATION", "from_date": "2000-01-02",
+                                    "to_date": "2000-01-02", "weather": "rain"})
+        self.assertEqual(len(frame), 1)
+        self.assertTrue(load_frame(self.db, {"location": "' OR 1=1 --"}).empty)
