@@ -145,3 +145,19 @@ class TrackerTests(unittest.TestCase):
                                     "to_date": "2000-01-02", "weather": "rain"})
         self.assertEqual(len(frame), 1)
         self.assertTrue(load_frame(self.db, {"location": "' OR 1=1 --"}).empty)
+
+    def test_rates_are_weighted_by_actual_observation_time(self):
+        self.write_rows([
+            fixture(cars="10", bikes="0", buses="0", duration_minutes="5"),
+            fixture(start_time="09:00", location="test LOCATION", cars="90", bikes="0",
+                    buses="0", duration_minutes="15"),
+        ])
+        sync_database(self.csv, self.db)
+        rates = rates_by(load_frame(self.db), "location")
+        self.assertEqual(len(rates), 1)
+        self.assertAlmostEqual(rates.iloc[0]["road_users_per_minute"], 5.0)
+
+    def test_zero_traffic_has_no_invented_bike_percentage(self):
+        self.write_rows([fixture(cars="0", bikes="0", buses="0", pedestrians="0")])
+        sync_database(self.csv, self.db)
+        self.assertIn("N/A", summary_text(load_frame(self.db)))
