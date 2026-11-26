@@ -161,3 +161,28 @@ class TrackerTests(unittest.TestCase):
         self.write_rows([fixture(cars="0", bikes="0", buses="0", pedestrians="0")])
         sync_database(self.csv, self.db)
         self.assertIn("N/A", summary_text(load_frame(self.db)))
+
+    def test_cli_add_then_filtered_summary(self):
+        raw = fixture(notes="")
+        result, output = self.run_cli("add", inputs=[str(raw[field]) for field in FIELDS])
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(read_observations(self.csv)), 1)
+        result, output = self.run_cli("summary", "--weather", "dry")
+        self.assertEqual(result, 0, output)
+        self.assertIn("1 observation windows", output)
+
+    def test_cli_invalid_filters_and_bad_csv_fail_cleanly(self):
+        result, output = self.run_cli("list", "--from-date", "2000-01-02", "--to-date", "2000-01-01")
+        self.assertEqual(result, 1)
+        self.assertIn("cannot be after", output)
+        self.write_rows([fixture(cars="-1")])
+        result, output = self.run_cli("import")
+        self.assertEqual(result, 1)
+        self.assertIn("CSV line 2", output)
+
+    def test_menu_recovers_from_invalid_input(self):
+        result, output = self.run_cli("menu", inputs=["bad", "2", "5", "", "", "bad date", "", "0"])
+        self.assertEqual(result, 0, output)
+        self.assertIn("Choose a number", output)
+        self.assertIn("No observations", output)
+        self.assertIn("YYYY-MM-DD", output)
