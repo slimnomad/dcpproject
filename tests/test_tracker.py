@@ -186,3 +186,16 @@ class TrackerTests(unittest.TestCase):
         self.assertIn("Choose a number", output)
         self.assertIn("No observations", output)
         self.assertIn("YYYY-MM-DD", output)
+
+    def test_single_zero_count_observation_produces_four_pngs(self):
+        self.write_rows([fixture(cars="0", bikes="0", buses="0", pedestrians="0")])
+        sync_database(self.csv, self.db)
+        paths = create_charts(load_frame(self.db), self.root / "charts")
+        self.assertEqual(len(paths), 4)
+        for path in paths:
+            self.assertEqual(path.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertGreater(path.stat().st_size, 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
