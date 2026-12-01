@@ -99,6 +99,19 @@ all traffic or the number of people travelling inside vehicles.
 
 ## Instructions for use
 
+### Browser interface
+
+After installing the requirements below, run `python3 web.py` from this folder
+and open http://127.0.0.1:8765/. The observation ledger supports date, location
+and weather filters. The Analysis tab shows charts for the same kinds of selections.
+
+The browser opens in demo mode with 84 labelled illustrative counts at two Dublin
+junctions. Choose **Your observations** to view the collection CSV. **Add
+observation** always saves to that collection CSV. Use one instance of the tracker
+when editing observations so the browser and terminal do not write at the same time.
+
+### Terminal interface
+
 Requires Python 3.11 or newer. From this project directory:
 
 ```bash
@@ -230,6 +243,8 @@ Add your real collection photos and screenshots of your running app here.
 | `tools/generate_synthetic.py` | Reproducible, clearly labelled test-data generator. |
 | `data/synthetic_observations.csv` | 450 generated fixtures, not collected observations. |
 | `demo.py` | Launcher using the separate synthetic dataset and database. |
+| `web.py`, `web/` | Local browser interface and page assets, built from the selected Product Design concept. |
+| `traffic_tracker/web_demo.py` | Reproducible, separately labelled browser demo counts. |
 | `photos/`, `reports/` | Your collection photos and generated chart output. |
 
 ## References
