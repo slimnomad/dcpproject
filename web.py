@@ -13,21 +13,16 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from traffic_tracker.analysis import create_charts, load_frame, rates_by
+from traffic_tracker.analysis import load_frame, rates_by, render_web_charts
 from traffic_tracker.storage import (
-    COUNTS, FIELDS, ROOT, WEATHER, add_observation, initialise_csv, sync_database, today,
+    COUNTS, FIELDS, ROOT, WEATHER, add_observation, initialise_csv, read_observations,
+    sync_database, today,
 )
 from traffic_tracker.web_demo import write_demo_csv
 
 WEB = ROOT / "web"
 PAGE_SIZE = 7
 FILTERS = ("from_date", "to_date", "location", "weather")
-CHART_LABELS = (
-    "Road users per minute at each observation time",
-    "Road users per minute by location",
-    "Pedestrians per minute by weather",
-    "Distribution of road users per minute across observation windows",
-)
 
 
 def html(value: object) -> str:
@@ -102,7 +97,7 @@ def filter_form(path: str, mode: str, filters: dict[str, str], all_rows) -> str:
     return f"""
         <form class="filters" action="{html(path)}" method="get" aria-label="Filter observations">
           <input type="hidden" name="mode" value="{mode}">
-          <div class="filter-item">
+          <div class="filter-item filter-date">
             <span class="field-label" id="date-filter-label">Date range</span>
             <details class="date-filter">
               <summary aria-labelledby="date-filter-label date-filter-value">
@@ -170,20 +165,35 @@ def observation_table(frame, mode: str, page_text: str, filters: dict[str, str])
     page = min(pages, max(1, int(page_text))) if page_text.isascii() and page_text.isdecimal() and len(page_text) < 8 else 1
     start = (page - 1) * PAGE_SIZE
     selected = frame.iloc[::-1].iloc[start:start + PAGE_SIZE]
-    rows = []
+    rows, mobile_rows = [], []
     for row in selected.itertuples(index=False):
         extra = ""
+        date_time = f"{format_date(row.date)} · {html(row.start_time)}"
+        detail = f"{date_time} · {html(row.weather.title())}"
         if mode == "real":
             extra = f'<td class="numeric">{row.duration_minutes:g}</td><td class="notes">{html(row.notes)}</td>'
+            detail += f" · {row.duration_minutes:g} min"
         rows.append(
             f'<tr><td class="nowrap">{format_date(row.date)}</td><td>{html(row.start_time)}</td>'
             f'<td>{html(row.location)}</td>'
             + "".join(f'<td class="numeric">{getattr(row, field)}</td>' for field in COUNTS)
             + f'<td>{html(row.weather.title())}</td>{extra}</tr>'
         )
+        counts = "".join(
+            f'<div><dt>{field.title()}</dt><dd>{getattr(row, field)}</dd></div>' for field in COUNTS
+        )
+        notes = f'<p class="record-notes">{html(row.notes)}</p>' if mode == "real" and row.notes else ""
+        mobile_rows.append(f"""
+            <li>
+              <p class="record-place">{html(row.location)}</p>
+              <p class="record-detail">{detail}</p>
+              <dl class="record-counts">{counts}</dl>
+              {notes}
+            </li>
+        """)
     extra_headers = '<th class="numeric" scope="col">Minutes</th><th scope="col">Notes</th>' if mode == "real" else ""
     return f"""
-        <div class="table-wrap" role="region" aria-label="Observation records" tabindex="0">
+        <div class="table-wrap observation-table" role="region" aria-label="Observation records" tabindex="0">
           <table>
             <thead><tr>
               <th scope="col">Date</th><th scope="col">Time</th><th scope="col">Location</th>
@@ -194,20 +204,37 @@ def observation_table(frame, mode: str, page_text: str, filters: dict[str, str])
             <tbody>{"".join(rows)}</tbody>
           </table>
         </div>
+        <ul class="observation-list" aria-label="Observation records" role="list">
+          {"".join(mobile_rows)}
+        </ul>
         {pagination(len(frame), page, pages, mode, filters)}
     """
 
 
-def analysis_view(frame) -> str:
-    if frame.empty:
-        return '<div class="empty"><h2>No observations to analyse</h2><p>Add an observation or change the filters.</p></div>'
-    minutes = frame["duration_minutes"].sum()
-    metrics = (
-        ("Observation windows", str(len(frame))),
-        ("Road users per minute", f'{frame["road_users"].sum() / minutes:.2f}'),
-        ("Pedestrians per minute", f'{frame["pedestrians"].sum() / minutes:.2f}'),
+def chart_picture(images: tuple[bytes, bytes], description: str) -> str:
+    desktop, mobile = (
+        f"data:image/png;base64,{base64.b64encode(png).decode('ascii')}" for png in images
     )
-    cards = "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in metrics)
+    return f"""
+        <picture>
+          <source media="(max-width: 620px)" srcset="{mobile}">
+          <img src="{desktop}" alt="{html(description)}">
+        </picture>
+    """
+
+
+def analysis_view(frame, *, has_records: bool) -> str:
+    if frame.empty:
+        if has_records:
+            return '<div class="empty"><h2>No matching observations</h2><p>Change or clear the filters.</p></div>'
+        return (
+            '<div class="empty"><h2>No observations to analyse</h2>'
+            '<p>Record a completed observation window to see its counts here.</p>'
+            + link("/add", "Add observation", style="primary") + "</div>"
+        )
+    minutes = frame["duration_minutes"].sum()
+    road_rate = frame["road_users"].sum() / minutes
+    pedestrian_rate = frame["pedestrians"].sum() / minutes
     locations = []
     for location, row in rates_by(frame, "location").iterrows():
         share = row["bike_share_percent"]
@@ -217,13 +244,30 @@ def analysis_view(frame) -> str:
             f'<td class="numeric">{row["road_users_per_minute"]:.2f}</td>'
             f'<td class="numeric">{share_text}</td></tr>'
         )
-    figures = []
-    with TemporaryDirectory(prefix="traffic-web-charts-") as directory:
-        for path, label in zip(create_charts(frame, Path(directory)), CHART_LABELS):
-            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-            figures.append(f'<figure><img src="data:image/png;base64,{encoded}" alt="{label}"></figure>')
+    images = render_web_charts(frame)
+    minimum = frame["road_users_per_minute"].min()
+    maximum = frame["road_users_per_minute"].max()
+    traffic_description = (
+        f"Scatter plot of road users per minute by time and location. "
+        f"Across {len(frame)} observation windows the rates range from {minimum:.2f} to {maximum:.2f}."
+    )
+    weather_values = "; ".join(
+        f"{weather.title()}, {row['pedestrians_per_minute']:.2f} per minute across "
+        f"{int(row['windows'])} {'window' if row['windows'] == 1 else 'windows'}"
+        for weather, row in rates_by(frame, "weather").iterrows()
+    )
     return f"""
-        <dl class="metrics">{cards}</dl>
+        <p class="rate-summary">
+          <span><strong>{road_rate:.2f}</strong> road users per minute</span>
+          <span><strong>{pedestrian_rate:.2f}</strong> pedestrians per minute</span>
+        </p>
+        <section class="results-section" aria-labelledby="traffic-heading">
+          <h2 id="traffic-heading">Traffic over time</h2>
+          <figure class="analysis-figure">
+            {chart_picture(images["traffic"], traffic_description)}
+            <figcaption class="muted">Each point represents one observation window. Rates include cars, bikes and buses.</figcaption>
+          </figure>
+        </section>
         <section aria-labelledby="location-heading" class="results-section">
           <h2 id="location-heading">Rates by location</h2>
           <div class="table-wrap" role="region" aria-label="Rates by location" tabindex="0">
@@ -234,12 +278,17 @@ def analysis_view(frame) -> str:
             </tr></thead><tbody>{"".join(locations)}</tbody></table>
           </div>
         </section>
-        <div class="charts">{"".join(figures)}</div>
-        <p class="muted">Road users here means cars, bikes and buses. Rates use total counts divided by total observed minutes.</p>
+        <section class="results-section" aria-labelledby="weather-heading">
+          <h2 id="weather-heading">Pedestrians by weather</h2>
+          <figure class="analysis-figure weather-figure">
+            {chart_picture(images["weather"], "Pedestrian rates by weather. " + weather_values + ".")}
+            <figcaption class="muted">Rates use total counts divided by total observed minutes.</figcaption>
+          </figure>
+        </section>
     """
 
 
-def entry_form(values: dict[str, str], error: str = "") -> str:
+def entry_form(values: dict[str, str], error: str = "", locations: tuple[str, ...] = ()) -> str:
     def field(name: str, label: str, attributes: str) -> str:
         return (
             f'<label for="{name}">{label}</label>'
@@ -253,14 +302,20 @@ def entry_form(values: dict[str, str], error: str = "") -> str:
     date_field = field("date", "Date", f'type=date max="{today()}"')
     time_field = field("start_time", "Start time", "type=time")
     duration = field("duration_minutes", "Duration (min)", "type=number min=1 max=60 step=any")
-    location = field("location", "Location", "type=text maxlength=100")
+    location_attributes = "type=text maxlength=100"
+    suggestions = ""
+    if locations:
+        location_attributes += ' list="saved-locations"'
+        choices = "".join(f'<option value="{html(name)}"></option>' for name in locations)
+        suggestions = f'<datalist id="saved-locations">{choices}</datalist>'
+    location = field("location", "Location", location_attributes)
     return f"""
         <p class="form-intro">Enter the counts from a completed observation window.</p>
         {f'<p class="notice error" role="alert">{html(error)}</p>' if error else ""}
         <form class="entry" method="post" action="/add">
           <div class="entry-grid">
             <div>{date_field}</div><div>{time_field}</div><div>{duration}</div>
-            <div class="wide">{location}</div>
+            <div class="wide">{location}{suggestions}</div>
             <div><label for="entry-weather">Weather</label>
               <select id="entry-weather" name="weather" required>
                 {options(list(WEATHER), values.get("weather", ""), "Select weather", capitalise=True)}
@@ -292,7 +347,6 @@ class TrackerServer(ThreadingHTTPServer):
         self.db_path = data_dir / "traffic.sqlite3"
         self.demo_db = demo_dir / "demo.sqlite3"
         self.data_lock = Lock()
-        self.chart_lock = Lock()
         self.template = Template((WEB / "page.html").read_text(encoding="utf-8"))
         write_demo_csv(demo_dir / "demo.csv")
         sync_database(demo_dir / "demo.csv", self.demo_db)
@@ -372,35 +426,53 @@ class TrackerHandler(BaseHTTPRequestHandler):
             db = self.server.db_path if mode == "real" else self.server.demo_db
             all_rows = load_frame(db)
             frame = load_frame(db, filters) if any(filters.values()) else all_rows
-        metadata = "Your recorded counts"
+        # The heading above the filters always describes the current selection.
+        metadata = ""
         if not all_rows.empty:
             windows = len(all_rows)
             bounds = date_range(all_rows["date"].min(), all_rows["date"].max())
-            window_label = "five-minute windows" if mode == "demo" else "observation windows"
-            metadata = f"{windows} {window_label} · {bounds}"
-        demo_label = '<span class="demo-label">Demo data · illustrative counts</span>' if mode == "demo" else ""
-        place = '<span class="city">Dublin</span>' if mode == "demo" else ""
+            if any(filters.values()):
+                count = len(frame)
+                noun = "observation" if count == 1 else "observations"
+                metadata = f"{count} matching {noun} out of {windows}"
+            else:
+                noun = "observation" if windows == 1 else "observations"
+                if mode == "demo":
+                    noun = f"five-minute {noun}"
+                metadata = f"{windows} {noun} · {bounds}"
+        demo_label = '<p class="demo-label">Dublin · Illustrative demo counts</p>' if mode == "demo" else ""
+        count_line = f'<p class="metadata" role="status">{html(metadata)}</p>' if metadata else ""
+        add_action = link("/add", "Add observation", style="primary add-action") if not all_rows.empty else ""
+        filters_ui = filter_form(path, mode, filters, all_rows) if not all_rows.empty else ""
         saved = '<p class="notice success" role="status">Observation saved.</p>' if query.get("saved") == "1" and mode == "real" else ""
         if path == "/":
-            content = observation_table(frame, mode, query.get("page", "1"), filters)
+            content = observation_table(frame, mode, query.get("page", "1"), filters if not all_rows.empty else {})
         else:
-            with self.server.chart_lock:
-                content = analysis_view(frame)
+            content = analysis_view(frame, has_records=not all_rows.empty)
         self.page(title, f"""
             <div class="page-heading">
               <div>
-                <div class="title-line"><h1>{title}</h1>{demo_label}</div>
-                <div class="metadata">{place}<span>{html(metadata)}</span></div>
+                <h1>{title}</h1>
+                {demo_label}
+                {count_line}
               </div>
-              <a class="primary add-action" href="/add">Add observation</a>
+              {add_action}
             </div>
             {saved}
-            {filter_form(path, mode, filters, all_rows)}
+            {filters_ui}
             {content}
         """, mode, path, filters=filters)
 
     def show_form(self, values: dict[str, str], error: str = "", status=HTTPStatus.OK) -> None:
-        self.page("Add observation", '<h1>Add observation</h1>' + entry_form(values, error), "real", "/add", status)
+        with self.server.data_lock:
+            try:
+                observations = read_observations(self.server.csv_path)
+            except (OSError, ValueError):
+                observations = []
+        names = {row["location"].casefold(): row["location"] for row in observations}
+        locations = tuple(names[key] for key in sorted(names))
+        form = entry_form(values, error, locations)
+        self.page("Add observation", "<h1>Add observation</h1>" + form, "real", "/add", status)
 
     def do_POST(self) -> None:
         if not self.check_host():
